@@ -1,4 +1,5 @@
 from datetime import date
+from dataclasses import replace
 import tempfile
 from pathlib import Path
 import unittest
@@ -57,6 +58,11 @@ class RetailETLTests(unittest.TestCase):
         self.assertEqual(resources["threads"], 2)
         self.assertEqual(resources["memory_limit"], "128MB")
         self.assertTrue(resources["effective_memory_limit"])
+        self.assertTrue(resources["temp_directory"])
+        self.assertTrue(resources["max_temp_directory_size"])
+        self.assertGreaterEqual(resources["temp_filesystem_available_bytes_before_etl"], 0)
+        self.assertGreaterEqual(resources["temp_filesystem_total_bytes"],
+                                resources["temp_filesystem_available_bytes_before_etl"])
         for name in ("initialization_time", "compute_time", "sql_setup_time", "query_execution_time"):
             self.assertGreater(phases[name], 0)
         self.assertGreaterEqual(phases["compute_time"], phases["sql_setup_time"] + phases["query_execution_time"])
@@ -65,6 +71,25 @@ class RetailETLTests(unittest.TestCase):
         self.assertEqual(profile["missing_metrics"], [])
         self.assertGreater(profile["system_peak_buffer_memory_bytes"], 0)
         self.assertGreaterEqual(profile["system_peak_temp_dir_size_bytes"], 0)
+
+    def test_overridden_event_count(self):
+        dataset = self.root / "configured"
+        retail.generate_dataset(dataset, replace(retail.PROFILES["test"], events=1234))
+        audit = transform(dataset, self.output, memory_mb=512)
+        self.assertEqual(audit["input_events"], 1234)
+        self.assertEqual(validate_output(self.output, dataset)["audit"], audit)
+
+    def test_product_and_selectivity_overrides(self):
+        for bps in (0, 3333, 10000):
+            with self.subTest(completed_bps=bps):
+                dataset, output = self.root / str(bps), self.root / (str(bps) + "-out")
+                config = replace(retail.PROFILES["test"], events=103, products=100, completed_bps=bps)
+                retail.generate_dataset(dataset, config)
+                audit = transform(dataset, output, memory_mb=1024)
+                self.assertEqual(audit, {"input_events": 103, "output_rows": 82 * bps // 10000})
+                self.assertEqual(validate_output(output, dataset)["audit"], audit)
+                if bps == 0:
+                    self.assertEqual(list(output.rglob("*.parquet")), [])
 
 
 if __name__ == "__main__":

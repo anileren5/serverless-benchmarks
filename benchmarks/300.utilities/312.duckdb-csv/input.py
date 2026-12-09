@@ -1,4 +1,4 @@
-from dataclasses import asdict, replace
+from dataclasses import replace
 import hashlib
 from importlib import import_module
 import json
@@ -31,15 +31,20 @@ def _profiles(data_dir):
         overrides = json.load(source)
     if set(overrides) - generator.PROFILES.keys():
         raise ValueError("retail-config.json contains unknown profile names")
-    allowed = {"file_count"}
+    allowed = {"file_count", "events", "products", "completed_bps"}
     for changes in overrides.values():
         if set(changes) - allowed:
             raise ValueError("retail-config.json contains unsupported experimental controls")
+        if "events" in changes and (type(changes["events"]) is not int or changes["events"] < 1):
+            raise ValueError("retail-config.json events must be a positive integer")
+        for name in ("products", "completed_bps"):
+            if name in changes and changes[name] is None:
+                raise ValueError(f"retail-config.json {name} must be an integer")
     return {size: replace(config, **overrides.get(size, {})) for size, config in generator.PROFILES.items()}
 
 
 def _dataset_prefix(config):
-    encoded = json.dumps(asdict(config), sort_keys=True, separators=(",", ":")).encode()
+    encoded = json.dumps(generator.config_dict(config), sort_keys=True, separators=(",", ":")).encode()
     return f"{config.size}/{hashlib.sha256(encoded).hexdigest()}"
 
 
@@ -86,7 +91,7 @@ def generate_input(data_dir, size, benchmarks_bucket, input_paths, output_paths,
     config = profiles[size]
     return {
         **runtime,
-        "size": size, "config": asdict(config),
+        "size": size, "config": generator.config_dict(config),
         "bucket": {"bucket": benchmarks_bucket, "input": input_paths[0], "output": output_paths[0]},
         "object": {"prefix": input_paths[0].rstrip("/") + "/" + _dataset_prefix(config)},
     }

@@ -32,8 +32,26 @@ later. Older snapshots use transaction time itself, and updates/cancellations ar
 two hours later.
 
 `--file-count` changes only sharding, preserving event count and contents.
+`--events` overrides the total event count, including invalid and duplicate events,
+without changing products, stores or file count. The table lists the defaults.
 `manifest.json` records `config` and `inputs`, mapping CSV paths to `rows`,
 `bytes`, and `sha256`. It contains no expected output.
+
+Optional `--products` (1–100,000,000) overrides the profile's product count
+independently of the event count. Products are assigned to transactions in
+round-robin order. Invalid events retain their original profile-derived product
+references.
+
+Optional `--completed-bps` (0–10,000) controls the fraction of valid transactions
+whose latest snapshot is completed, rounded down to a whole transaction.
+Selection is deterministic and nested across increasing selectivity values.
+Only the latest snapshot's status changes, all other fields, transaction histories,
+sharding and CSV byte sizes remain unchanged across explicit selectivity configurations.
+
+Both parameters are also supported in `retail-config.json`, e.g.
+`{"large": {"events": 1000000, "products": 10000, "completed_bps": 2500}}`.
+Omitting them preserves the original dataset behavior and identities.
+Refresh storage after changing dataset controls.
 
 ## ETL transformation
 
@@ -121,10 +139,13 @@ python -m python.etl_workload "$DATA_DIR/input" "$DATA_DIR/output" --memory-mb 1
 python -m validation "$DATA_DIR/input" "$DATA_DIR/output"
 ```
 
-Destinations must be new or empty. For SeBS file-count overrides, create
+Destinations must be new or empty. For SeBS file-count or positive integer
+event-count overrides, create
 `benchmarks-data/300.utilities/312.duckdb-csv/retail-config.json` with, for example,
-`{"test": {"file_count": 8}}`. Use `--update-storage` after changing it. Preparation
-generates all four profiles and submits their files to the storage uploader.
+`{"test": {"file_count": 8, "events": 2000}}`. Effective event counts are included
+in manifests and dataset prefixes. Use `--update-storage` after changing dataset
+settings and once when adopting this version, including for default profiles.
+Preparation generates all four profiles and submits their files to the storage uploader.
 `sebs benchmark invoke 312.duckdb-csv test --validate` checks successful
 invocations outside their measurements, including file mappings and audit counts.
 Supply the appropriate SeBS deployment configuration when invoking it.
@@ -177,6 +198,14 @@ execution and connection shutdown. `sql_setup_time` and `query_execution_time`
 are components of it, not additional phases. Profiling covers the Parquet COPY
 query and adds overhead, so keep profiled diagnostics separate from timing runs.
 DuckDB's memory limit is not a limit on whole-process memory.
+
+`result.resources` reports DuckDB's effective `temp_directory` and
+`max_temp_directory_size`, the latter is a descriptive string, not necessarily a
+numeric quota. `temp_filesystem_available_bytes_before_etl` and
+`temp_filesystem_total_bytes` report available and total filesystem capacity in
+bytes, sampled before COPY. Peak DuckDB spill usage is
+`measurement.profiling.system_peak_temp_dir_size_bytes`. The temporary directory
+is normally removed before return.
 
 From the repository root, run the existing offline tests:
 

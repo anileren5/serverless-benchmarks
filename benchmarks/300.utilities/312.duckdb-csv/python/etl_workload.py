@@ -245,15 +245,21 @@ def transform(dataset_directory, output_directory, *, memory_mb, threads=None, m
             declared_events = _create_input_views(con, entries)
             _pipeline(con)
             setup_done = perf_counter_ns()
+            temporary_filesystem = shutil.disk_usage(work)
             output_count, execution_begin, execution_done = _execute_copy(
                 con, staged, raw_profile if profile else None,
             )
-            effective = con.execute("SELECT current_setting('threads'), current_setting('memory_limit')").fetchone()
+            effective = con.execute("SELECT current_setting('threads'), current_setting('memory_limit'), "
+                                    "current_setting('temp_directory'), "
+                                    "current_setting('max_temp_directory_size')").fetchone()
         processed = perf_counter_ns()
         audit = {"input_events": declared_events, "output_rows": output_count}
         resources = {
             "memory_mb": memory_mb, "threads": effective[0], "memory_limit": config["memory_limit"],
             "effective_memory_limit": effective[1],
+            "temp_directory": effective[2], "max_temp_directory_size": effective[3],
+            "temp_filesystem_available_bytes_before_etl": temporary_filesystem.free,
+            "temp_filesystem_total_bytes": temporary_filesystem.total,
         }
         if measurements is not None:
             measurements.update({
